@@ -40,7 +40,7 @@ Email-like inbox messaging plugin for [Filament v5](https://filamentphp.com). Ad
 
 - PHP 8.2+
 - Laravel 12+
-- Filament v5
+- Filament v5.12+
 
 ## Installation
 
