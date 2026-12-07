@@ -8,6 +8,7 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use FilamentInbox\Models\Message;
 use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Locked;
 
 class ViewSentMessage extends Page
 {
@@ -19,11 +20,14 @@ class ViewSentMessage extends Page
 
     protected string $view = 'filament-inbox::pages.view-sent-message';
 
+    #[Locked]
     public int $messageId;
 
+    #[Locked]
     public ?Message $message = null;
 
     /** @var Collection<int, Message> */
+    #[Locked]
     public Collection $threadMessages;
 
     public function mount(int|Message $record): void
@@ -51,6 +55,10 @@ class ViewSentMessage extends Page
             ->where(function ($query) use ($rootId) {
                 $query->where('id', $rootId)
                     ->orWhere('thread_id', $rootId);
+            })
+            ->where(function ($query) {
+                $query->where('sender_id', auth()->id())
+                    ->orWhereHas('messageRecipients', fn ($recipientQuery) => $recipientQuery->where('recipient_id', auth()->id()));
             })
             ->with('sender', 'recipients', 'messageRecipients.recipient')
             ->orderBy('created_at')

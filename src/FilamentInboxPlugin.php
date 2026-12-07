@@ -7,6 +7,7 @@ use Filament\Facades\Filament;
 use Filament\Models\Contracts\HasAvatar;
 use Filament\Panel;
 use FilamentInbox\Models\Message;
+use FilamentInbox\Models\MessageRecipient;
 use FilamentInbox\Pages\Inbox;
 use FilamentInbox\Pages\SentMessages;
 use FilamentInbox\Pages\StarredMessages;
@@ -16,6 +17,7 @@ use FilamentInbox\Pages\ViewSentMessage;
 use FilamentInbox\Widgets\InboxStatsWidget;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 
@@ -69,7 +71,9 @@ class FilamentInboxPlugin implements Plugin
         if (Filament::hasTenancy() && ($tenant = Filament::getTenant())) {
             $userIds = static::getTenantUserIds($tenant);
 
-            if ($userIds !== null) {
+            if ($userIds === null) {
+                $query->whereRaw('1 = 0');
+            } else {
                 $query->whereIn('id', $userIds);
             }
         }
@@ -91,7 +95,7 @@ class FilamentInboxPlugin implements Plugin
     }
 
     /**
-     * Get user IDs belonging to a tenant.
+     * Get user IDs belonging to a tenant, or null when no relationship is found (callers must fail closed).
      *
      * @return Collection<int, mixed>|null
      */
@@ -100,16 +104,26 @@ class FilamentInboxPlugin implements Plugin
         $relationship = config('filament-inbox.tenant_users_relationship');
 
         if ($relationship && method_exists($tenant, $relationship)) {
-            return $tenant->{$relationship}()->pluck('id');
+            return static::pluckRelatedKeys($tenant->{$relationship}());
         }
 
         foreach (['members', 'users'] as $method) {
             if (method_exists($tenant, $method)) {
-                return $tenant->{$method}()->pluck('id');
+                return static::pluckRelatedKeys($tenant->{$method}());
             }
         }
 
         return null;
+    }
+
+    /**
+     * Pluck the related model keys of a relationship, using the qualified key to avoid ambiguous columns.
+     *
+     * @return Collection<int, mixed>
+     */
+    protected static function pluckRelatedKeys(Relation $relation): Collection
+    {
+        return $relation->pluck($relation->getRelated()->getQualifiedKeyName());
     }
 
     /**
@@ -192,7 +206,7 @@ class FilamentInboxPlugin implements Plugin
         return '<img src="'.e($url).'" alt="'.e($name).'" style="width:'.$size.'px;height:'.$size.'px;border-radius:9999px;object-fit:cover;flex-shrink:0;" />';
     }
 
-    protected function registerTenantScopes(): void
+    public function registerTenantScopes(): void
     {
         Message::addGlobalScope('tenant', function (Builder $query) {
             $tenant = Filament::getTenant();
@@ -202,9 +216,20 @@ class FilamentInboxPlugin implements Plugin
                     ->where('tenant_id', $tenant->getKey());
             }
         });
+
+        MessageRecipient::addGlobalScope('tenant', function (Builder $query) {
+            $tenant = Filament::getTenant();
+
+            if ($tenant) {
+                $query->whereHas('message', function (Builder $messageQuery) use ($tenant) {
+                    $messageQuery->where('tenant_type', $tenant->getMorphClass())
+                        ->where('tenant_id', $tenant->getKey());
+                });
+            }
+        });
     }
 
-    protected function registerTenantObserver(): void
+    public function registerTenantObserver(): void
     {
         Message::creating(function (Message $message) {
             $tenant = Filament::getTenant();

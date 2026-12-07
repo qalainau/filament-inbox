@@ -17,6 +17,7 @@ use FilamentInbox\FilamentInboxPlugin;
 use FilamentInbox\Models\Message;
 use FilamentInbox\Models\MessageRecipient;
 use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Locked;
 
 class ViewMessage extends Page
 {
@@ -28,11 +29,14 @@ class ViewMessage extends Page
 
     protected string $view = 'filament-inbox::pages.view-message';
 
+    #[Locked]
     public int $recipientRecordId;
 
+    #[Locked]
     public ?Message $message = null;
 
     /** @var Collection<int, Message> */
+    #[Locked]
     public Collection $threadMessages;
 
     protected ?MessageRecipient $recipientRecord = null;
@@ -62,7 +66,9 @@ class ViewMessage extends Page
 
     public function getRecipientRecord(): MessageRecipient
     {
-        return $this->recipientRecord ??= MessageRecipient::findOrFail($this->recipientRecordId);
+        return $this->recipientRecord ??= MessageRecipient::query()
+            ->where('recipient_id', auth()->id())
+            ->findOrFail($this->recipientRecordId);
     }
 
     protected function loadThreadMessages(): void
@@ -73,6 +79,10 @@ class ViewMessage extends Page
             ->where(function ($query) use ($rootId) {
                 $query->where('id', $rootId)
                     ->orWhere('thread_id', $rootId);
+            })
+            ->where(function ($query) {
+                $query->where('sender_id', auth()->id())
+                    ->orWhereHas('messageRecipients', fn ($recipientQuery) => $recipientQuery->where('recipient_id', auth()->id()));
             })
             ->with('sender', 'recipients', 'messageRecipients')
             ->orderBy('created_at')
